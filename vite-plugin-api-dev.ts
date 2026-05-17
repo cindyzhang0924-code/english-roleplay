@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { loadEnv } from 'vite';
 import type { Plugin } from 'vite';
-import { chatWithClaude, feedbackFromClaude } from './api/lib/claude';
-import { setAnthropicApiKey } from './api/lib/env-dev';
+import { setAnthropicApiKey } from './api/env-dev';
+import { chatWithClaude, feedbackFromClaude } from './api/shared';
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {

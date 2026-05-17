@@ -1,6 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { ApiError, handleChat } from './_lib/handlers';
-import { parseJsonBody } from './_lib/parse-body';
+import { chatWithClaude } from './lib/claude';
+import { parseJsonBody } from './lib/parse-body';
+
+interface ChatBody {
+  systemPrompt: string;
+  messages: { role: 'user' | 'assistant'; content: string }[];
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -8,14 +13,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const body = parseJsonBody<Parameters<typeof handleChat>[0]>(req);
-    const result = await handleChat(body);
-    return res.status(200).json(result);
+    const { systemPrompt, messages } = parseJsonBody<ChatBody>(req);
+
+    if (!systemPrompt || !Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: 'Invalid request body' });
+    }
+
+    const reply = await chatWithClaude({ systemPrompt, messages });
+
+    return res.status(200).json({ reply });
   } catch (err) {
     console.error('[api/chat]', err);
-    const status = err instanceof ApiError ? err.statusCode : 500;
     const message =
       err instanceof Error ? err.message : 'Internal server error';
-    return res.status(status).json({ error: message });
+    return res.status(500).json({ error: message });
   }
 }

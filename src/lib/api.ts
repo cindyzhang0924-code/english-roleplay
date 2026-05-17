@@ -33,7 +33,7 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     data = text ? (JSON.parse(text) as typeof data) : {};
   } catch {
     throw new Error(
-      `服务器返回异常 (${res.status})，API 可能未部署。请在浏览器打开 /api/health 检查`,
+      `服务器返回异常 (${res.status})，请打开 /api/health 检查`,
     );
   }
 

@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { loadEnv } from 'vite';
 import type { Plugin } from 'vite';
-import { setAnthropicApiKey } from './api/_lib/env';
-import { ApiError, handleChat, handleFeedback } from './api/_lib/handlers';
+import { chatWithClaude, feedbackFromClaude } from './api/lib/claude';
+import { setAnthropicApiKey } from './api/lib/env-dev';
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -21,7 +21,6 @@ function sendJson(res: ServerResponse, status: number, payload: unknown) {
   res.end(JSON.stringify(payload));
 }
 
-/** 从 .env / .env.local 加载 ANTHROPIC_API_KEY 到 process.env（仅 Node 端） */
 function loadAnthropicKey(): string | undefined {
   const env = loadEnv('development', process.cwd(), '');
   const apiKey = env.ANTHROPIC_API_KEY?.trim();
@@ -31,7 +30,7 @@ function loadAnthropicKey(): string | undefined {
   return apiKey;
 }
 
-/** 本地开发：在 Vite 进程内处理 /api，无需单独启动后端 */
+/** 仅本地开发：在 Vite 内模拟 /api 路由；生产环境由 Vercel Serverless 处理 */
 export function apiDevPlugin(): Plugin {
   return {
     name: 'api-dev',
@@ -40,9 +39,7 @@ export function apiDevPlugin(): Plugin {
 
       if (!apiKey || apiKey === 'sk-ant-...') {
         console.warn(
-          '\n[api-dev] ⚠️  ANTHROPIC_API_KEY 未正确配置。\n' +
-            '    请在 .env.local 中写一行（不要换行、不要 VITE_ 前缀）：\n' +
-            '    ANTHROPIC_API_KEY=sk-ant-api03-xxxxxxxx\n',
+          '\n[api-dev] ⚠️  ANTHROPIC_API_KEY 未配置，请检查 .env.local\n',
         );
       } else {
         console.log('[api-dev] ANTHROPIC_API_KEY 已加载（长度 %d）', apiKey.length);
@@ -54,8 +51,16 @@ export function apiDevPlugin(): Plugin {
           return next();
         }
 
-        // 每次请求前刷新，避免热更新后 env 丢失
         loadAnthropicKey();
+
+        if (pathname === '/api/health') {
+          sendJson(res, 200, {
+            ok: true,
+            api: 'reachable',
+            anthropicKeyConfigured: Boolean(apiKey),
+          });
+          return;
+        }
 
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method not allowed' });
@@ -64,29 +69,39 @@ export function apiDevPlugin(): Plugin {
 
         try {
           const raw = await readBody(req);
-          const body = JSON.parse(raw || '{}') as unknown;
+          const body = JSON.parse(raw || '{}') as Record<string, unknown>;
 
           if (pathname === '/api/chat') {
-            sendJson(res, 200, await handleChat(body as Parameters<typeof handleChat>[0]));
+            const { systemPrompt, messages } = body as {
+              systemPrompt: string;
+              messages: { role: 'user' | 'assistant'; content: string }[];
+            };
+            const reply = await chatWithClaude({ systemPrompt, messages });
+            sendJson(res, 200, { reply });
             return;
           }
 
           if (pathname === '/api/feedback') {
-            sendJson(
-              res,
-              200,
-              await handleFeedback(body as Parameters<typeof handleFeedback>[0]),
-            );
+            const { feedbackPrompt, scenarioTitle, messages } = body as {
+              feedbackPrompt: string;
+              scenarioTitle: string;
+              messages: { role: 'user' | 'assistant'; content: string }[];
+            };
+            const transcript = (messages as { role: string; content: string }[])
+              .map((m) => `${m.role === 'assistant' ? 'AI' : 'User'}: ${m.content}`)
+              .join('\n\n');
+            const prompt = `${feedbackPrompt}\n\n---\nScenario: ${scenarioTitle}\n\nConversation transcript:\n\n${transcript}`;
+            const report = await feedbackFromClaude(prompt);
+            sendJson(res, 200, { report });
             return;
           }
 
           sendJson(res, 404, { error: 'Not found' });
         } catch (err) {
           console.error(`[api-dev] ${pathname}`, err);
-          const status = err instanceof ApiError ? err.statusCode : 500;
           const message =
             err instanceof Error ? err.message : 'Internal server error';
-          sendJson(res, status, { error: message });
+          sendJson(res, 500, { error: message });
         }
       });
     },

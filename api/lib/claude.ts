@@ -1,40 +1,52 @@
 import { getAnthropicApiKey } from './env';
-import { getDevApiKeyOverride } from './env-dev';
-
-function resolveApiKey(): string {
-  return getDevApiKeyOverride() ?? getAnthropicApiKey();
-}
+import type { ChatMessage } from './messages';
+import { normalizeMessagesForAnthropic } from './messages';
 
 export const CLAUDE_MODEL = 'claude-sonnet-4-20250514';
 
 const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 
-interface ClaudeMessage {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 interface ClaudeResponse {
   content?: { type: string; text?: string }[];
   error?: { type: string; message: string };
+  type?: string;
+  message?: string;
+}
+
+function getApiKey(): string {
+  return getAnthropicApiKey();
 }
 
 async function callClaude(payload: Record<string, unknown>): Promise<string> {
+  const apiKey = getApiKey();
+  console.log('[claude] calling API, model:', payload.model, 'key length:', apiKey.length);
+
   const response = await fetch(ANTHROPIC_API, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-api-key': resolveApiKey(),
+      'x-api-key': apiKey,
       'anthropic-version': ANTHROPIC_VERSION,
     },
     body: JSON.stringify(payload),
   });
 
-  const data = (await response.json()) as ClaudeResponse;
+  const rawText = await response.text();
+  console.log('[claude] status:', response.status, 'body preview:', rawText.slice(0, 200));
+
+  let data: ClaudeResponse;
+  try {
+    data = JSON.parse(rawText) as ClaudeResponse;
+  } catch {
+    throw new Error(`Anthropic returned non-JSON (${response.status}): ${rawText.slice(0, 120)}`);
+  }
 
   if (!response.ok) {
-    const msg = data.error?.message ?? `Anthropic API error (${response.status})`;
+    const msg =
+      data.error?.message ??
+      data.message ??
+      `Anthropic API error (${response.status})`;
     throw new Error(msg);
   }
 
@@ -48,14 +60,22 @@ async function callClaude(payload: Record<string, unknown>): Promise<string> {
 
 export async function chatWithClaude(options: {
   systemPrompt: string;
-  messages: ClaudeMessage[];
+  messages: ChatMessage[];
   maxTokens?: number;
 }): Promise<string> {
+  const { system, messages } = normalizeMessagesForAnthropic(
+    options.systemPrompt,
+    options.messages,
+  );
+
+  console.log('[claude] normalized message count:', messages.length);
+  console.log('[claude] first role:', messages[0]?.role);
+
   return callClaude({
     model: CLAUDE_MODEL,
     max_tokens: options.maxTokens ?? 512,
-    system: options.systemPrompt,
-    messages: options.messages,
+    system,
+    messages,
   });
 }
 

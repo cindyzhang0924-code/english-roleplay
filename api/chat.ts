@@ -7,25 +7,50 @@ interface ChatBody {
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+/** Vercel Serverless Function: POST /api/chat */
+export default async function handler(
+  req: VercelRequest,
+  res: VercelResponse,
+): Promise<void> {
+  console.log('[api/chat] invoked, method:', req.method);
+
   if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
+    res.status(405).json({ error: 'Method not allowed' });
+    return;
   }
 
   try {
-    const { systemPrompt, messages } = parseJsonBody<ChatBody>(req);
+    const hasKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+    console.log('[api/chat] ANTHROPIC_API_KEY configured:', hasKey);
+
+    const body = parseJsonBody<ChatBody>(req);
+    const { systemPrompt, messages } = body;
+
+    console.log('[api/chat] systemPrompt length:', systemPrompt?.length ?? 0);
+    console.log('[api/chat] messages count:', messages?.length ?? 0);
+    console.log(
+      '[api/chat] message roles:',
+      Array.isArray(messages) ? messages.map((m) => m.role).join(', ') : 'not-array',
+    );
 
     if (!systemPrompt || !Array.isArray(messages) || messages.length === 0) {
-      return res.status(400).json({ error: 'Invalid request body' });
+      console.log('[api/chat] validation failed: invalid body shape');
+      res.status(400).json({ error: 'Invalid request body' });
+      return;
     }
 
     const reply = await chatWithClaude({ systemPrompt, messages });
 
-    return res.status(200).json({ reply });
+    console.log('[api/chat] success, reply length:', reply.length);
+    res.status(200).json({ reply });
   } catch (err) {
-    console.error('[api/chat]', err);
     const message =
       err instanceof Error ? err.message : 'Internal server error';
-    return res.status(500).json({ error: message });
+    const stack = err instanceof Error ? err.stack : String(err);
+
+    console.error('[api/chat] ERROR:', message);
+    console.error('[api/chat] stack:', stack);
+
+    res.status(500).json({ error: message });
   }
 }

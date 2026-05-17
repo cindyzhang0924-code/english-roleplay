@@ -59,8 +59,8 @@ export default function App() {
         messages: nextMessages.map(({ role, content }) => ({ role, content })),
       });
 
-      setMessages((prev) => [
-        ...prev,
+      setMessages([
+        ...nextMessages,
         { id: newId(), role: 'assistant', content: reply },
       ]);
     } catch (err) {

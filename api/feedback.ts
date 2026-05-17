@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { ApiError, handleFeedback } from './_lib/handlers';
+import { parseJsonBody } from './_lib/parse-body';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -7,7 +8,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const result = await handleFeedback(req.body);
+    const body = parseJsonBody<Parameters<typeof handleFeedback>[0]>(req);
+    const result = await handleFeedback(body);
     return res.status(200).json(result);
   } catch (err) {
     console.error('[api/feedback]', err);

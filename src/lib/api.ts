@@ -26,14 +26,22 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
+  const text = await res.text();
+
+  let data: { error?: string } & Partial<T>;
+  try {
+    data = text ? (JSON.parse(text) as typeof data) : {};
+  } catch {
     throw new Error(
-      (err as { error?: string }).error ?? `Request failed (${res.status})`,
+      `服务器返回异常 (${res.status})，API 可能未部署。请在浏览器打开 /api/health 检查`,
     );
   }
 
-  return res.json() as Promise<T>;
+  if (!res.ok) {
+    throw new Error(data.error ?? `请求失败 (${res.status})`);
+  }
+
+  return data as T;
 }
 
 export function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {

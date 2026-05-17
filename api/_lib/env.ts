@@ -16,7 +16,7 @@ export function getAnthropicApiKey(): string {
 
   if (!apiKey || apiKey === 'sk-ant-...') {
     throw new Error(
-      'ANTHROPIC_API_KEY 未正确配置。请在 .env.local 中写一行：ANTHROPIC_API_KEY=sk-ant-你的完整密钥',
+      'ANTHROPIC_API_KEY 未配置。本地：检查 .env.local；线上：Vercel → Settings → Environment Variables 添加后 Redeploy',
     );
   }
 
